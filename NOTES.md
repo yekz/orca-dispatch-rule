@@ -1,0 +1,33 @@
+# 调度实践记录
+
+## 先算时间，再判断余量
+
+Codex app-server 初始化后可只读请求 `account/rateLimits/read`。在返回的 rateLimits.primary 与 secondary 中按 windowDurationMins = 10080 识别周窗口，确认对应当前账号。resetsAt 按 Unix 秒计算。历史 Token 统计和短时用量不能代替实时周额度。
+
+例如同样剩 20%，离重置还有 4 天时每天可用 5 个百分点，适合把明确任务外派。只剩 1 天时每天可用 20 个百分点，优先内部解决。若预计一次任务就会用完剩余额度，仍应留出验收余量。90% 和 110% 是相对整周均摊速度的可调阈值。
+
+## 分清几个容易混淆的读数
+
+- DSH Connect Credits 快照先看 at（原机器为毫秒时间戳）和 status，再看 groups 下各账号的 expiringSoon、current 和 limit。曾观察到 Trae 提供临期值、Qoder 返回空值。空值代表未知。快照可能滞后。
+- Orca 模型目录表明渠道提供某个模型。它不能证明实际登录账号、免费资格、临期积分的抵扣顺序或本次扣费。OpenCode 的免费入口与 Go 付费入口要分开核对。其他渠道同名 HY4 也不能证明 WorkBuddy 模型可用。
+- 复杂排错需要复用上下文时，内部并行定位可能节省交接和返工。批量修改且验收标准明确时，外派通常更合适。避免多个代理写同一文件。
+
+## 派工和恢复
+
+使用当前 Orca 提供的 CLI。以下命令只查询指南、选项和模型目录。模型 ID 可能随连接器版本变化。
+
+```powershell
+$cli = if ($env:ORCA_CLI_COMMAND) { $env:ORCA_CLI_COMMAND } else { 'orca' }
+& $cli skills get orchestration
+& $cli orchestration worker-start --help
+& $cli agent models --agent dsh --json
+& $cli agent models --agent opencode --json
+```
+
+任务说明建议写明“目标、可改范围、不得覆盖的现有改动、验收方式、需要返回的证据”。例如“只改导出器的日期格式，保留旧接口。自行选择实现和内部编排方式，返回改动文件和测试结果”。由主代理复核差异和关键测试。
+
+区分两类失败。派工请求失败时，先按 Orca 回执恢复，防止重复创建 Worker。已运行的 Worker 因额度耗尽退出时，确认停止后检查已落盘的差异，保留通过的测试，只把剩余工作交给下一个可用模型。优先等唤醒，避免反复拉取中间日志。
+
+## 已验证的范围
+
+原 Windows 环境已检查 Orca 中 Codex 参数和 OpenCode 环境的持久化、DSH 专用配置合并、独立入口的配置隔离、周额度读取和模型目录。尚未完整验证所有渠道的真实扣费、嵌套编排、唤醒和额度耗尽后的自动续接。换机或升级后按 README 重新验证。

@@ -1,0 +1,5 @@
+*.bak
+snapshot.json
+opencode.json
+cordis.patch.yml
+.env*
