@@ -39,7 +39,7 @@ Set-Location orca-dispatch-rule
 
 ## 一次选型
 
-安装后在 PowerShell 7 运行 `& "$HOME/.orca/instructions/select-model.ps1"`。输出一行 JSON，包含周预算倾向、候选模型和待核对信息。预算充裕时默认不查外部目录。仅做预选，不会启动 Worker、切换账号或调用推理模型。
+安装后在 PowerShell 7 运行 `& "$HOME/.orca/instructions/select-model.ps1"`。默认一次输出预算、快照年龄、按序排列的派工参数和核实提示。加 `-Details` 可获取完整 JSON。WorkBuddy 同组多账号时，本地按两地账号池 probes 中的 accountName 精确匹配推断地区，不输出账号名。存在歧义时一并查询 OpenCode 作为备选。预算充裕时默认不查外部目录。仅做预选，不会启动 Worker、切换账号或调用推理模型。
 
 | 参数 | 使用场景 |
 | --- | --- |
