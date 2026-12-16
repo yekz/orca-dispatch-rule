@@ -31,3 +31,7 @@ $cli = if ($env:ORCA_CLI_COMMAND) { $env:ORCA_CLI_COMMAND } else { 'orca' }
 ## 已验证的范围
 
 原 Windows 环境已检查 Orca 中 Codex 参数和 OpenCode 环境的持久化、DSH 专用配置合并、独立入口的配置隔离、周额度读取和模型目录。尚未完整验证所有渠道的真实扣费、嵌套编排、唤醒和额度耗尽后的自动续接。换机或升级后按 README 重新验证。
+
+## 地区池与免费入口
+
+DSH 负责临期积分和免费账号的选择、轮换。外层只指定地区渠道和模型。国内和国际池独立，不因一个账号限流排除整个渠道。WorkBuddy 免费 HY4 Flash 的 ID 是 hy4flash-free，勿与 hy4flash 混淆。国际池另有用户确认的 DeepSeek-V4.1 Flash 每日免费额度，默认排在临期之后、HY4 Flash 之前。目录未暴露时标明跳过，同名混合计费入口要先确认免费状态。无法归属地区的临期记录不猜测地区。

@@ -58,7 +58,7 @@ function Read-Week {
 
 function Read-Models($agent) {
     $dir = Join-Path $HOME '.orca/cache/dispatch'
-    $file = Join-Path $dir "$agent.json"
+    $file = Join-Path $dir "$agent-v2.json"
     try {
         if (!$Refresh -and (Test-Path $file)) {
             $cache = Get-Content $file -Raw | ConvertFrom-Json
@@ -73,7 +73,7 @@ function Read-Models($agent) {
     $ids = foreach ($m in $models) {
         $id = $m.id
         if ($id.StartsWith('[')) { $id = ($id | ConvertFrom-Json) -join '/' }
-        if ($id -cmatch '^[a-z0-9_-]+/(deepseek-v4\.1-flash(-free)?|hy4flash-free)$') { $id }
+        if ($id -cmatch '^[a-z0-9_-]+/(deepseek-v4\.1-flash(-sg)?(-free)?|hy4flash-free)$') { $id }
     }
     try {
         [IO.Directory]::CreateDirectory($dir) | Out-Null
@@ -85,47 +85,61 @@ function Read-Models($agent) {
     return $ids
 }
 
-function Resolve-WorkBuddyRegion($name) {
-    if (!$name) { return }
-    try {
-        $regions = foreach ($region in 'cn','global') {
-            $pool = Get-Content (Join-Path $HOME ".dsh/.workbuddy-pool.$region.json") -Raw | ConvertFrom-Json -AsHashtable
-            if ($pool.probes.Values.accountName -ccontains $name) { $region }
-        }
-        if (@($regions).Count -eq 1) { return $regions }
-    } catch { return }
-}
-
 function Find-DSH($groups,$ids) {
-    $map = @{'WorkBuddy'='workbuddy';'Trae'='trae';'Qoder 连接器'='qoder';'Qoder 连接器国际版'='qoder-global';'豆包'='doubao'}
-    $options = foreach ($g in $groups) {
+    $map = @{'WorkBuddy'='workbuddy';'Trae'='trae';'Trae 国际版'='trae-global';'WorkBuddy 国际版'='workbuddy-global';'Qoder 连接器'='qoder';'Qoder 连接器国际版'='qoder-global';'豆包'='doubao'}
+    $totals = @{}
+    $regions = @{}
+    foreach ($g in $groups) {
         $base = $map[$g.name]
-        if (!$base -or $g.limitedAll) { continue }
-        $multiple = @($g.accounts | Where-Object current).Count -gt 1
-        $index = 0
+        if (!$base) { continue }
         foreach ($a in $g.accounts) {
-            $index++
-            if (!$a.current -or $a.limit) { continue }
+            if ($a.member -eq $false -or $a.expiringSoon -le 0) { continue }
             $provider = $base
-            $region = $null
-            if ($base -eq 'workbuddy') {
-                $region = Resolve-WorkBuddyRegion $a.name
-                if ($region -eq 'global') { $provider = 'workbuddy-global' }
+            if ($base -in 'workbuddy','trae') {
+                $region = $a.region
+                if (!$region -and $base -eq 'workbuddy') {
+                    if (!$regions.Count) {
+                        foreach ($key in 'cn','global') {
+                            try {
+                                $pool = Get-Content (Join-Path $HOME ".dsh/.workbuddy-pool.$key.json") -Raw | ConvertFrom-Json -AsHashtable
+                                $regions[$key] = @($pool.probes.Values.accountName)
+                            } catch { $regions[$key] = @() }
+                        }
+                    }
+                    $matchesByRegion = @($regions.Keys | Where-Object { $a.name -and $regions[$_] -ccontains $a.name })
+                    if ($matchesByRegion.Count -eq 1 -and $regions.cn.Count -and $regions.global.Count) { $region = $matchesByRegion[0] }
+                }
+                if ($region -in 'global','intl','ai') { $provider += '-global' }
+                elseif ($region -ne 'cn') {
+                    $out.notes += "$base 有临期积分未能分区，不计入任一区"; continue
+                }
             }
-            if ($provider -in $SkipProvider) { continue }
-            $check = if ($region) { "地区推断=$region，需确认扣费账号" }
-                     elseif ($multiple -or $base -eq 'workbuddy') { '地区或账号未确定，核实后使用' }
-                     else { '核实扣费账号' }
-            $model = "$provider/deepseek-v4.1-flash"
-            if ($a.expiringSoon -gt 0 -and $model -cin $ids) {
-                @{tier=1;agent='dsh';check=$check;multipleCurrent=$multiple;model=$model;row=$index;expiring=[math]::Round([double]$a.expiringSoon,2)}
-            }
-            if ($base -eq 'workbuddy' -and "$provider/hy4flash-free" -cin $ids) {
-                @{tier=2;agent='dsh';model="$provider/hy4flash-free";check=$check;row=$index;multipleCurrent=$multiple}
-            }
+            $totals[$provider] += [double]$a.expiringSoon
         }
     }
-    $options | Sort-Object { $_.tier },{ $_.row },{ $_.model } -Stable -Unique
+    foreach ($provider in ($totals.Keys | Sort-Object)) {
+        $model = "$provider/deepseek-v4.1-flash"
+        if ($provider -notin $SkipProvider -and $model -cin $ids) {
+            @{tier=1;agent='dsh';model=$model;expiring=[math]::Round($totals[$provider],2);pool=$true}
+        } elseif ($provider -notin $SkipProvider) { $out.notes += "$provider 有临期积分，但未列出目标模型" }
+    }
+}
+
+function Find-FreePool($ids) {
+    if ('workbuddy-global' -notin $SkipProvider) {
+        $daily = @($ids | Where-Object { $_ -cmatch '^workbuddy-global/deepseek-v4\.1-flash(-sg)?(-free)?$' })
+        if (!$daily) { $out.notes += 'WorkBuddy 国际 DeepSeek-V4.1 Flash 日免：当前目录未列出，暂跳过' }
+        foreach ($id in $daily) {
+            if ($id.EndsWith('-free')) { @{tier=2;agent='dsh';model=$id;pool=$true} }
+            else { $out.notes += "国际日免待确认：$id 可能同时计费，确认当日免费额度后可优先于 HY4 Flash 使用" }
+        }
+    }
+    foreach ($provider in 'workbuddy','workbuddy-global') {
+        $model = "$provider/hy4flash-free"
+        if ($provider -notin $SkipProvider -and $model -cin $ids) {
+            @{tier=3;agent='dsh';model=$model;pool=$true}
+        }
+    }
 }
 
 $out = [ordered]@{week=@{mode='unknown'};candidates=@();notes=@()}
@@ -133,30 +147,31 @@ if (!$SkipQuota) {
     try { $week = Read-Week; if ($week) { $out.week = $week } } catch {}
 }
 if ($External -or $out.week.mode -ne 'internal') {
+    $ids = @()
+    try { $ids = @(Read-Models dsh) } catch { $out.notes += 'DSH 目录不可用' }
     try {
         $s = Get-Content (Join-Path $HOME '.dsh/dsh-connect-credits/snapshot.json') -Raw | ConvertFrom-Json
         $age = $now-[math]::Floor($s.at/1000)
         if ($s.status -ne 'ready' -or $age -lt -5 -or $age -gt 1800) { throw 'stale' }
         $out.snapshotAgeSec = $age
-        $out.candidates = @(Find-DSH $s.groups @(Read-Models dsh))
-        $other = @($s.groups.accounts | Where-Object { $_.expiringSoon -gt 0 -and !$_.current -and !$_.limit })
-        if ($other.Count) { $out.notes += '另有非当前账号临期，未自动切换' }
-        if ($out.candidates) { $out.notes += '同档优先用最早到期的积分，地区匹配仅供参考。' }
-    } catch { $out.notes += 'DSH 快照过期、不可读或目录不可用' }
-    if (!$out.candidates -or ($out.candidates | Where-Object { $_.multipleCurrent -or $_.check -match '未确定' })) {
-        try {
-            $ids = @(Read-Models opencode)
-            foreach ($id in 'opencode/deepseek-v4.1-flash-free','opencode-go/deepseek-v4.1-flash') {
-                $provider = $id.Split('/')[0]
-                if ($id -cin $ids -and $provider -notin $SkipProvider) {
-                    $tier = if ($provider -eq 'opencode') {3} else {4}
-                    $out.candidates += @{tier=$tier;agent='opencode';model=$id}
-                }
-            }
-        } catch { $out.notes += 'OpenCode 目录不可用' }
+        $out.candidates = @(Find-DSH $s.groups $ids)
+    } catch { $out.notes += '快照过期或不可读，临期未知' }
+    $out.candidates += @(Find-FreePool $ids)
+    if ($out.candidates | Where-Object pool) {
+        $out.notes += '临期和免费均由 DSH 池内自动选账号，单号耗尽不切换。国内与国际独立。'
     }
+    try {
+        $ids = @(Read-Models opencode)
+        foreach ($id in 'opencode/deepseek-v4.1-flash-free','opencode-go/deepseek-v4.1-flash') {
+            $provider = $id.Split('/')[0]
+            if ($id -cin $ids -and $provider -notin $SkipProvider) {
+                $tier = if ($provider -eq 'opencode') {4} else {5}
+                $out.candidates += @{tier=$tier;agent='opencode';model=$id}
+            }
+        }
+    } catch { $out.notes += 'OpenCode 目录不可用' }
 }
-$labels = @('','临期积分','WorkBuddy 免费候选','OpenCode 免费候选','Go 付费')
+$labels = @('','临期积分','DeepSeek-V4.1 Flash 每日免费','HY4 Flash 免费池','OpenCode 免费候选','Go 付费')
 $mode = switch ($out.week.mode) {
     'internal' { '充裕，优先 Codex 自行或内部编排' }
     'external' { '偏紧，优先外派' }
@@ -174,11 +189,13 @@ foreach ($item in $out.candidates) {
     $i++
     $rank = if ($i -eq 1) { '外派首选' } else { "备选$($i-1)" }
     $info = $labels[$item.tier]
-    if ($item.row) { $info += "，组内第$($item.row)行" }
+    if ($item.pool) {
+        $info += if ($item.model -match '-global/') { '，国际池' } else { '，国内池' }
+    }
     if ($item.expiring) { $info += "，临期 $($item.expiring)" }
-    if ($item.check) { $info += "，$($item.check)" }
+
     "$rank | --agent $($item.agent) --model $($item.model) | $info"
 }
-if ($i) { '按序使用符合条件的候选，账号、计费或额度不符就跳到下一项。仅预选，未派工。' }
+if ($i) { '按序使用符合条件的候选，仅该区域模型池不可用时顺延。仅预选，未派工。' }
 elseif ($External -or $out.week.mode -ne 'internal') { '无已核实的可用目录候选，按任务约束兜底。' }
 $out.notes

@@ -39,7 +39,7 @@ Set-Location orca-dispatch-rule
 
 ## 一次选型
 
-安装后在 PowerShell 7 运行 `& "$HOME/.orca/instructions/select-model.ps1"`。默认一次输出预算、快照年龄、按序排列的派工参数和核实提示。加 `-Details` 可获取完整 JSON。WorkBuddy 同组多账号时，本地按两地账号池 probes 中的 accountName 精确匹配推断地区，不输出账号名。存在歧义时一并查询 OpenCode 作为备选。预算充裕时默认不查外部目录。仅做预选，不会启动 Worker、切换账号或调用推理模型。
+安装后在 PowerShell 7 运行 `& "$HOME/.orca/instructions/select-model.ps1"`。默认一次输出预算、快照年龄、按序排列的派工参数和核实提示。加 `-Details` 可获取完整 JSON。WorkBuddy 同组多账号时，本地按两地账号池 probes 中的 accountName 精确匹配推断地区，不输出账号名。临期和免费都由 DSH 在各地区池内自动轮换，脚本不选账号。预算充裕时默认不查外部目录。仅做预选，不会启动 Worker、切换账号或调用推理模型。
 
 | 参数 | 使用场景 |
 | --- | --- |
@@ -49,4 +49,4 @@ Set-Location orca-dispatch-rule
 | `-SkipProvider workbuddy,trae` | 跳过不可用的渠道，按需查下一档 |
 | `-CodexPath` | 指定当前账号使用的 codex.exe。默认查 PATH 和唯一运行中的 Codex 程序。只采信与当前会话账号一致的读数 |
 
-只在用户目录 `~/.orca/cache/dispatch` 暂存候选模型 ID、CLI 路径、版本和时间，10 分钟后重查。外部选型每次读取本机积分快照，超过 30 分钟视为过期。row 是从 1 开始的组内行号，不能用于绑定账号。仅预选已识别渠道的当前账号，未识别的渠道、非当前账号、同组多条 current、到期先后、计费和地区仍需按实际连接器确认。目录查询失败或快照过期时 OpenCode 只作备选，不能据此认定没有临期积分。不要自动执行返回的文本。
+只在用户目录 `~/.orca/cache/dispatch` 暂存候选模型 ID、CLI 路径、版本和时间，10 分钟后重查。外部选型每次读取本机积分快照，超过 30 分钟视为过期。不按当前账号筛选。跨区归属不明的 WorkBuddy 临期记录单独提示，不重复计算。单个地区不可用时单独排除，例如 -SkipProvider workbuddy 仍保留 workbuddy-global。模型目录和快照无法证明实际扣费。
