@@ -11,6 +11,7 @@ $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'dispatch.md'))
 $json = ConvertTo-Json -InputObject @{ instructions = @($ref) } -Compress
 $files = [ordered]@{ $rule = $source; $config = $json }
 $files[(Join-Path $dir 'select-model.ps1')] = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'select-model.ps1'))
+$files[(Join-Path $dir 'workbuddy-promo.cjs')] = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'workbuddy-promo.cjs'))
 $changed = foreach ($path in $files.Keys) {
     if ([IO.File]::Exists($path)) {
         $current = [IO.File]::ReadAllText($path)

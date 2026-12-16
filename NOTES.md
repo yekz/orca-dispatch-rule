@@ -35,3 +35,8 @@ $cli = if ($env:ORCA_CLI_COMMAND) { $env:ORCA_CLI_COMMAND } else { 'orca' }
 ## 地区池与免费入口
 
 DSH 负责临期积分和免费账号的选择、轮换。外层只指定地区渠道和模型。国内和国际池独立，不因一个账号限流排除整个渠道。WorkBuddy 免费 HY4 Flash 的 ID 是 hy4flash-free，勿与 hy4flash 混淆。国际池另有用户确认的 DeepSeek-V4.1 Flash 每日免费额度，默认排在临期之后、HY4 Flash 之前。目录未暴露时标明跳过，同名混合计费入口要先确认免费状态。无法归属地区的临期记录不猜测地区。
+
+### WorkBuddy 国际模型没有出现在 Orca 时
+
+检查 DSH 桌面端国际区的模型勾选。lastCatalog 是可见目录，enabledModelIds 是启用清单。Orca 专用 bridge 在新进程中读取桌面配置。启用后刷新 Orca 模型目录并用 select-model.ps1 -Refresh 排除旧缓存。国际区同名的 deepseek-v4.1-flash 和带 -sg 的版本计费可能不同，只按精确 ID 匹配。workbuddy-promo.cjs 使用 Node.js 和 DSH 桌面端已有的 yaml 依赖，只在普通版启用、倍率为零且零倍率活动处于有效期时返回截止时间。无法读取时不推定免费。活动期限不能证明每日剩余额度。
+国际池有余额时优先用 SG 消耗积分，国际临期时按临期档处理。SG 余额耗尽后仍可使用同区普通版免费活动。两者共享地区标识，按模型顺延，勿直接排除整个国际区。

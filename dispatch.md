@@ -25,10 +25,11 @@
 选择 DSH 或 OpenCode 执行时，派工前只读检查本机 DSH Connect Credits（默认 `~/.dsh/dsh-connect-credits/snapshot.json`），核对快照时间、状态、各渠道账号的临期积分、限流和实际可用模型。按以下顺序选择能指定渠道和模型的执行入口。临期积分和免费模型均由 DSH 自动选账号。国内与国际各自独立，单号耗尽不跳过整个池，某一区不可用不排除另一区。
 
 1. 按 DSH 渠道和地区池汇总临期积分，包括 WorkBuddy、Trae、Qoder 国内版和国际版。优先用能扣减该笔临期积分的 DeepSeek-V4.1 Flash。有明确到期时间时先用最早到期的。临期字段为空表示未知，不能按余额推断。
-2. WorkBuddy 国际池 DeepSeek-V4.1 Flash 每日免费额度。仅在模型可用且当日可免费时使用，免费池耗尽后顺延，不自动转付费。
-3. WorkBuddy 免费 HY4 Flash（只用 hy4flash-free，不用 hy4flash），优先分配步骤清晰、容易核验的简单任务。
-4. OpenCode 免费 DeepSeek-V4.1 Flash（本机曾列为 `opencode/deepseek-v4.1-flash-free`）。
-5. OpenCode Go 付费 DeepSeek-V4.1 Flash（本机曾列为 `opencode-go/deepseek-v4.1-flash`）。
+2. WorkBuddy 国际池有剩余积分时优先用 workbuddy-global/deepseek-v4.1-flash-sg 消耗。若国际池有临期积分则 SG 提到第一档。无余额时跳过 SG，不因此跳过同池免费模型。
+3. WorkBuddy 国际池 DeepSeek-V4.1 Flash 每日免费额度。仅在模型可用且当日可免费时使用，免费池耗尽后顺延，不自动转付费。
+4. WorkBuddy 免费 HY4 Flash（只用 hy4flash-free，不用 hy4flash），优先分配步骤清晰、容易核验的简单任务。
+5. OpenCode 免费 DeepSeek-V4.1 Flash（本机曾列为 `opencode/deepseek-v4.1-flash-free`）。
+6. OpenCode Go 付费 DeepSeek-V4.1 Flash（本机曾列为 `opencode-go/deepseek-v4.1-flash`）。
 
 每次核实当前可用性和计费。某档不可用时按序尝试下一档。常规任务若所有档位均不可用且用户未指定必须派工，主代理可自行兜底并说明原因。只传任务必需的上下文，不把凭据、账号明细或积分快照写入仓库。区分实际调用与预期扣费。
 

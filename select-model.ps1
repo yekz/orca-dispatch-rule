@@ -88,12 +88,13 @@ function Read-Models($agent) {
 function Find-DSH($groups,$ids) {
     $map = @{'WorkBuddy'='workbuddy';'Trae'='trae';'Trae 国际版'='trae-global';'WorkBuddy 国际版'='workbuddy-global';'Qoder 连接器'='qoder';'Qoder 连接器国际版'='qoder-global';'豆包'='doubao'}
     $totals = @{}
+    $globalBalance = 0.0
     $regions = @{}
     foreach ($g in $groups) {
         $base = $map[$g.name]
         if (!$base) { continue }
         foreach ($a in $g.accounts) {
-            if ($a.member -eq $false -or $a.expiringSoon -le 0) { continue }
+            if ($a.member -eq $false -or ($a.expiringSoon -le 0 -and $base -notlike 'workbuddy*')) { continue }
             $provider = $base
             if ($base -in 'workbuddy','trae') {
                 $region = $a.region
@@ -111,33 +112,47 @@ function Find-DSH($groups,$ids) {
                 }
                 if ($region -in 'global','intl','ai') { $provider += '-global' }
                 elseif ($region -ne 'cn') {
-                    $out.notes += "$base 有临期积分未能分区，不计入任一区"; continue
+                    $out.notes += "$base 有积分未能分区，不计入任一区"; continue
                 }
             }
+            if ($provider -eq 'workbuddy-global' -and $a.credits -gt 0) { $globalBalance += [double]$a.credits }
+            if ($a.expiringSoon -le 0) { continue }
             $totals[$provider] += [double]$a.expiringSoon
         }
     }
+    $sg = 'workbuddy-global/deepseek-v4.1-flash-sg'
+    $useSG = $globalBalance -gt 0 -and 'workbuddy-global' -notin $SkipProvider -and $sg -cin $ids
     foreach ($provider in ($totals.Keys | Sort-Object)) {
+        if ($provider -eq 'workbuddy-global' -and $useSG) { continue }
         $model = "$provider/deepseek-v4.1-flash"
         if ($provider -notin $SkipProvider -and $model -cin $ids) {
             @{tier=1;agent='dsh';model=$model;expiring=[math]::Round($totals[$provider],2);pool=$true}
         } elseif ($provider -notin $SkipProvider) { $out.notes += "$provider 有临期积分，但未列出目标模型" }
     }
+    if ($useSG) {
+        $exp = [double]$totals['workbuddy-global']
+        $tier = if ($exp -gt 0) {1} else {2}
+        @{tier=$tier;agent='dsh';model=$sg;pool=$true;balance=[math]::Round($globalBalance,2);expiring=[math]::Round($exp,2)}
+    }
 }
 
 function Find-FreePool($ids) {
     if ('workbuddy-global' -notin $SkipProvider) {
-        $daily = @($ids | Where-Object { $_ -cmatch '^workbuddy-global/deepseek-v4\.1-flash(-sg)?(-free)?$' })
-        if (!$daily) { $out.notes += 'WorkBuddy 国际 DeepSeek-V4.1 Flash 日免：当前目录未列出，暂跳过' }
-        foreach ($id in $daily) {
-            if ($id.EndsWith('-free')) { @{tier=2;agent='dsh';model=$id;pool=$true} }
-            else { $out.notes += "国际日免待确认：$id 可能同时计费，确认当日免费额度后可优先于 HY4 Flash 使用" }
+        $id = 'workbuddy-global/deepseek-v4.1-flash'
+        $until = 0L
+        if ($id -cin $ids) {
+            try { $until = [long](& node (Join-Path $PSScriptRoot 'workbuddy-promo.cjs') 2>$null) } catch {}
         }
+        if ($until -gt $now*1000) {
+            @{tier=3;agent='dsh';model=$id;pool=$true;promoUntil=$until}
+        } elseif ("$id-free" -cin $ids) {
+            @{tier=3;agent='dsh';model="$id-free";pool=$true}
+        } else { $out.notes += 'WorkBuddy 国际 DeepSeek-V4.1 Flash 未确认免费入口或有效活动，跳过免费档' }
     }
     foreach ($provider in 'workbuddy','workbuddy-global') {
         $model = "$provider/hy4flash-free"
         if ($provider -notin $SkipProvider -and $model -cin $ids) {
-            @{tier=3;agent='dsh';model=$model;pool=$true}
+            @{tier=4;agent='dsh';model=$model;pool=$true}
         }
     }
 }
@@ -156,7 +171,9 @@ if ($External -or $out.week.mode -ne 'internal') {
         $out.snapshotAgeSec = $age
         $out.candidates = @(Find-DSH $s.groups $ids)
     } catch { $out.notes += '快照过期或不可读，临期未知' }
-    $out.candidates += @(Find-FreePool $ids)
+    $free = @(Find-FreePool $ids)
+    $out.candidates = @($out.candidates | Where-Object { $_.model -notin $free.model })
+    $out.candidates += $free
     if ($out.candidates | Where-Object pool) {
         $out.notes += '临期和免费均由 DSH 池内自动选账号，单号耗尽不切换。国内与国际独立。'
     }
@@ -165,13 +182,13 @@ if ($External -or $out.week.mode -ne 'internal') {
         foreach ($id in 'opencode/deepseek-v4.1-flash-free','opencode-go/deepseek-v4.1-flash') {
             $provider = $id.Split('/')[0]
             if ($id -cin $ids -and $provider -notin $SkipProvider) {
-                $tier = if ($provider -eq 'opencode') {4} else {5}
+                $tier = if ($provider -eq 'opencode') {5} else {6}
                 $out.candidates += @{tier=$tier;agent='opencode';model=$id}
             }
         }
     } catch { $out.notes += 'OpenCode 目录不可用' }
 }
-$labels = @('','临期积分','DeepSeek-V4.1 Flash 每日免费','HY4 Flash 免费池','OpenCode 免费候选','Go 付费')
+$labels = @('','临期积分','SG 消耗积分','DeepSeek-V4.1 Flash 每日免费','HY4 Flash 免费池','OpenCode 免费候选','Go 付费')
 $mode = switch ($out.week.mode) {
     'internal' { '充裕，优先 Codex 自行或内部编排' }
     'external' { '偏紧，优先外派' }
@@ -181,6 +198,7 @@ $mode = switch ($out.week.mode) {
 if ($null -ne $out.week.left) {
     $mode += " | 剩 $($out.week.left)% / $($out.week.days) 天，日均 $($out.week.daily) 个百分点"
 }
+$out.notes = @($out.notes | Select-Object -Unique)
 if ($Details) { $out | ConvertTo-Json -Compress -Depth 5; return }
 "预算：$mode"
 if ($null -ne $out.snapshotAgeSec) { "快照：$($out.snapshotAgeSec) 秒前" }
@@ -192,6 +210,8 @@ foreach ($item in $out.candidates) {
     if ($item.pool) {
         $info += if ($item.model -match '-global/') { '，国际池' } else { '，国内池' }
     }
+    if ($item.promoUntil) { $info = '国际池限时免费，活动结束 ' + [DateTimeOffset]::FromUnixTimeMilliseconds($item.promoUntil).ToLocalTime().ToString('yyyy-MM-dd HH:mm zzz') }
+    if ($item.balance) { $info += "，余额 $($item.balance)" }
     if ($item.expiring) { $info += "，临期 $($item.expiring)" }
 
     "$rank | --agent $($item.agent) --model $($item.model) | $info"
