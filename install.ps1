@@ -10,6 +10,7 @@ if ($ref -match '[\s"''`$;&|<>]') { throw '请选择不含空格或 shell 特殊
 $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'dispatch.md'))
 $json = ConvertTo-Json -InputObject @{ instructions = @($ref) } -Compress
 $files = [ordered]@{ $rule = $source; $config = $json }
+$files[(Join-Path $dir 'select-model.ps1')] = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'select-model.ps1'))
 $changed = foreach ($path in $files.Keys) {
     if ([IO.File]::Exists($path)) {
         $current = [IO.File]::ReadAllText($path)
